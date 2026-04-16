@@ -1,0 +1,448 @@
+# CRM Backend API
+
+API REST del sistema CRM construida con NestJS, TypeORM y MySQL. Diseñada para operar a gran escala con arquitectura modular, migraciones versionadas y documentación Swagger integrada.
+
+---
+
+## Tabla de contenidos
+
+- [Stack tecnológico](#stack-tecnológico)
+- [Requisitos previos](#requisitos-previos)
+- [Variables de entorno](#variables-de-entorno)
+- [Instalación — Ambiente de desarrollo](#instalación--ambiente-de-desarrollo)
+- [Instalación — Ambiente de producción](#instalación--ambiente-de-producción)
+- [Migraciones de base de datos](#migraciones-de-base-de-datos)
+- [Documentación de la API](#documentación-de-la-api)
+- [Endpoints disponibles](#endpoints-disponibles)
+- [Scripts disponibles](#scripts-disponibles)
+- [Estructura del proyecto](#estructura-del-proyecto)
+- [Convenciones de arquitectura](#convenciones-de-arquitectura)
+
+---
+
+## Stack tecnológico
+
+| Tecnología | Versión | Rol |
+|---|---|---|
+| [NestJS](https://nestjs.com/) | ^11 | Framework principal |
+| [TypeORM](https://typeorm.io/) | ^0.3 | ORM + migraciones |
+| [MySQL](https://www.mysql.com/) | 8.x | Base de datos |
+| [Swagger / OpenAPI](https://swagger.io/) | ^11 | Documentación de API |
+| [class-validator](https://github.com/typestack/class-validator) | ^0.15 | Validación de DTOs |
+| [TypeScript](https://www.typescriptlang.org/) | ^5.7 | Lenguaje |
+| [Node.js](https://nodejs.org/) | ≥ 20 LTS | Runtime |
+
+---
+
+## Requisitos previos
+
+Antes de comenzar asegúrate de tener instalado:
+
+- **Node.js** ≥ 20 LTS — [descargar](https://nodejs.org/)
+- **npm** ≥ 10 (incluido con Node.js)
+- **MySQL** 8.x corriendo localmente o accesible remotamente
+- **NestJS CLI** (opcional, para generar módulos)
+  ```bash
+  npm install -g @nestjs/cli
+  ```
+
+---
+
+## Variables de entorno
+
+El proyecto usa un archivo `.env` en la raíz. Copia la plantilla y completa los valores:
+
+```bash
+cp .env-template .env
+```
+
+| Variable | Descripción | Ejemplo |
+|---|---|---|
+| `NODE_ENV` | Entorno de ejecución | `development` / `production` |
+| `PORT` | Puerto HTTP del servidor | `3000` |
+| `DB_HOST` | Host del servidor MySQL | `localhost` |
+| `DB_PORT` | Puerto MySQL | `3306` |
+| `DB_NAME` | Nombre de la base de datos | `my-crm` |
+| `DB_USER` | Usuario MySQL | `root` |
+| `DB_PASSWORD` | Contraseña MySQL | `secret` |
+
+> **El archivo `.env` nunca debe commitearse al repositorio.** Está incluido en `.gitignore`.
+
+---
+
+## Instalación — Ambiente de desarrollo
+
+### 1. Clonar el repositorio
+
+```bash
+git clone <url-del-repositorio>
+cd my-crm-backend
+```
+
+### 2. Instalar dependencias
+
+```bash
+npm install
+```
+
+### 3. Configurar variables de entorno
+
+```bash
+cp .env-template .env
+# Edita .env con tus credenciales locales de MySQL
+```
+
+### 4. Crear la base de datos en MySQL
+
+```sql
+CREATE DATABASE `my-crm`
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+```
+
+### 5. Ejecutar las migraciones
+
+```bash
+npm run migration:run
+```
+
+Esto crea todas las tablas e índices en la base de datos.
+
+### 6. Iniciar el servidor en modo watch
+
+```bash
+npm run start:dev
+```
+
+El servidor se recargará automáticamente ante cualquier cambio en el código fuente.
+
+**URLs disponibles en desarrollo:**
+
+| Recurso | URL |
+|---|---|
+| API | `http://localhost:3000/api/v1` |
+| Swagger UI | `http://localhost:3000/docs` |
+
+---
+
+## Instalación — Ambiente de producción
+
+### 1. Configurar variables de entorno en el servidor
+
+Crea el archivo `.env` en el servidor (o configura las variables de entorno del sistema / gestor de secretos):
+
+```env
+NODE_ENV=production
+PORT=3000
+DB_HOST=<host-de-produccion>
+DB_PORT=3306
+DB_NAME=<nombre-db-produccion>
+DB_USER=<usuario-db-produccion>
+DB_PASSWORD=<password-seguro>
+```
+
+> En producción se recomienda usar un gestor de secretos (AWS Secrets Manager, GCP Secret Manager, HashiCorp Vault, etc.) en lugar de un archivo `.env` plano.
+
+### 2. Instalar solo dependencias de producción
+
+```bash
+npm ci --omit=dev
+```
+
+### 3. Compilar el proyecto
+
+```bash
+npm run build
+```
+
+Genera la carpeta `dist/` con el código JavaScript compilado.
+
+### 4. Ejecutar migraciones
+
+Siempre ejecutar **antes** de arrancar el servidor:
+
+```bash
+npm run migration:run
+```
+
+### 5. Iniciar el servidor
+
+```bash
+npm run start:prod
+```
+
+### Recomendaciones adicionales para producción
+
+**Process manager con PM2:**
+
+```bash
+npm install -g pm2
+pm2 start dist/main.js --name crm-backend
+pm2 save
+pm2 startup
+```
+
+Comandos útiles de PM2:
+
+```bash
+pm2 logs crm-backend       # Ver logs en tiempo real
+pm2 restart crm-backend    # Reiniciar sin downtime
+pm2 stop crm-backend       # Detener el proceso
+pm2 monit                  # Monitor de recursos
+```
+
+**Reverse proxy (Nginx):**
+
+Coloca Nginx o un load balancer frente al servidor Node para manejar TLS/SSL, compresión gzip y límites de conexión. Ejemplo básico de configuración:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name api.tudominio.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+```
+
+**Swagger en producción:**
+
+Se recomienda deshabilitar o proteger el endpoint `/docs` con autenticación básica para no exponer el contrato de la API públicamente.
+
+---
+
+## Migraciones de base de datos
+
+El proyecto usa migraciones versionadas de TypeORM. **Nunca se usa `synchronize: true`** — todos los cambios de esquema pasan por una migración commiteable y reversible.
+
+### Comandos
+
+| Comando | Descripción |
+|---|---|
+| `npm run migration:run` | Aplica todas las migraciones pendientes |
+| `npm run migration:revert` | Revierte la última migración aplicada |
+| `npm run migration:show` | Lista el estado de todas las migraciones |
+| `npm run migration:generate -- database/migrations/NombreCambio` | Genera migración automática desde cambios en entidades |
+| `npm run migration:create -- database/migrations/NombreMigracion` | Crea una migración en blanco para escribir manualmente |
+
+### Flujo de trabajo recomendado
+
+1. Modifica la entidad en `src/modules/<modulo>/entities/<entidad>.entity.ts`
+2. Genera la migración:
+   ```bash
+   npm run migration:generate -- database/migrations/DescripcionDelCambio
+   ```
+3. Revisa el archivo generado en `database/migrations/` — siempre valida el SQL antes de aplicarlo
+4. Aplica la migración:
+   ```bash
+   npm run migration:run
+   ```
+5. Commitea la entidad y la migración juntas en el mismo commit
+
+> Las migraciones se registran en la tabla `migrations` de la base de datos. TypeORM garantiza que cada migración se ejecute exactamente una vez.
+
+---
+
+## Documentación de la API
+
+La documentación interactiva Swagger está disponible en:
+
+```
+http://localhost:3000/docs
+```
+
+Permite explorar todos los endpoints, ver esquemas de request/response y ejecutar llamadas directamente desde el navegador.
+
+---
+
+## Endpoints disponibles
+
+Todas las rutas tienen el prefijo `/api/v1`.
+
+### Health
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/v1/health/db` | Verifica la conexión a MySQL y retorna la latencia |
+
+**Ejemplo de respuesta:**
+```json
+{
+  "status": "ok",
+  "message": "Conexión a MySQL exitosa",
+  "timestamp": "2026-04-16T10:00:00.000Z",
+  "latencyMs": 4
+}
+```
+
+---
+
+### Companies
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `POST` | `/api/v1/companies` | Registra una nueva empresa (cuenta) en el CRM |
+
+**Body de ejemplo (`application/json`):**
+```json
+{
+  "name": "Acme Corporación",
+  "email": "contacto@acme.com",
+  "phone": "+52 55 1234 5678",
+  "website": "https://www.acme.com",
+  "industry": "Tecnología",
+  "country": "MX",
+  "city": "Ciudad de México",
+  "address": "Av. Insurgentes Sur 1602"
+}
+```
+
+Solo `name` es obligatorio. El resto de los campos son opcionales.
+
+**Respuesta `201 Created`:**
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "name": "Acme Corporación",
+  "slug": "acme-corporacion",
+  "email": "contacto@acme.com",
+  "phone": "+52 55 1234 5678",
+  "website": "https://www.acme.com",
+  "industry": "Tecnología",
+  "country": "MX",
+  "city": "Ciudad de México",
+  "address": "Av. Insurgentes Sur 1602",
+  "isActive": true,
+  "createdAt": "2026-04-16T10:00:00.000Z",
+  "updatedAt": "2026-04-16T10:00:00.000Z"
+}
+```
+
+**Códigos de error:**
+
+| Código | Causa |
+|---|---|
+| `400` | Payload inválido (campo faltante o con formato incorrecto) |
+| `409` | Ya existe una empresa registrada con ese correo electrónico |
+
+> El campo `id` expuesto es siempre un UUID v4. El `slug` se genera automáticamente desde el `name`.
+
+---
+
+## Scripts disponibles
+
+| Script | Descripción |
+|---|---|
+| `npm run start:dev` | Servidor en modo watch (desarrollo) |
+| `npm run start:debug` | Servidor con debugger activo |
+| `npm run start:prod` | Servidor desde el build compilado |
+| `npm run build` | Compila TypeScript a `dist/` |
+| `npm run lint` | ESLint con auto-fix |
+| `npm run format` | Formatea el código con Prettier |
+| `npm test` | Tests unitarios |
+| `npm run test:watch` | Tests en modo watch |
+| `npm run test:cov` | Tests con reporte de cobertura |
+| `npm run test:e2e` | Tests end-to-end |
+| `npm run migration:run` | Aplica migraciones pendientes |
+| `npm run migration:revert` | Revierte la última migración |
+| `npm run migration:generate` | Genera migración desde cambios en entidades |
+| `npm run migration:show` | Estado de todas las migraciones |
+| `npm run migration:create` | Crea una migración en blanco |
+
+---
+
+## Estructura del proyecto
+
+```
+my-crm-backend/
+│
+├── database/
+│   ├── data-source.ts              # DataSource standalone para el CLI de TypeORM
+│   └── migrations/                 # Migraciones versionadas (no editar manualmente)
+│       └── *-CreateCompaniesTable.ts
+│
+├── src/
+│   ├── main.ts                     # Bootstrap: Swagger, ValidationPipe, prefijo global
+│   ├── app.module.ts               # Módulo raíz: TypeORM, ConfigModule, features
+│   ├── app.controller.ts           # Endpoint raíz (excluido de Swagger)
+│   │
+│   ├── common/
+│   │   └── utils/
+│   │       └── slug.util.ts        # Generador de slugs con soporte para español
+│   │
+│   └── modules/
+│       ├── health/                 # Verificación de estado del sistema
+│       │   ├── health.module.ts
+│       │   ├── health.controller.ts
+│       │   ├── health.service.ts
+│       │   └── dto/
+│       │       └── health-response.dto.ts
+│       │
+│       └── companies/              # Empresas — tenant raíz del CRM
+│           ├── companies.module.ts
+│           ├── companies.controller.ts
+│           ├── companies.service.ts
+│           ├── companies.repository.ts   # Única capa que accede a TypeORM
+│           ├── entities/
+│           │   └── company.entity.ts
+│           ├── dto/
+│           │   ├── create-company.dto.ts
+│           │   └── company-response.dto.ts
+│           └── interfaces/
+│               └── companies-service.interface.ts
+│
+├── .env-template                   # Plantilla de variables de entorno
+├── .env                            # Variables locales (NO commitear)
+├── nest-cli.json
+├── tsconfig.json
+├── tsconfig.build.json
+└── package.json
+```
+
+---
+
+## Convenciones de arquitectura
+
+### Principios generales
+
+- **SOLID:** Cada módulo tiene responsabilidad única. Los servicios implementan interfaces; el controller no contiene lógica de negocio.
+- **Arquitectura por feature:** Cada dominio vive en `src/modules/<feature>/` totalmente autocontenido y puede extraerse o escalarse de forma independiente.
+- **Sin `synchronize`:** Todos los cambios de esquema pasan por migraciones versionadas y commiteadas.
+- **UUID público, bigint interno:** El `id` expuesto en la API es siempre un UUID v4. El `id` interno de MySQL es `BIGINT UNSIGNED AUTO_INCREMENT` para máxima performance en JOINs y foreign keys.
+- **Soft delete:** Todos los registros usan `@DeleteDateColumn`. Ningún dato se borra permanentemente sin una operación explícita.
+- **Mapper en el servicio:** La entidad nunca se devuelve directamente. El método `toResponse()` mapea entidad → DTO de respuesta, desacoplando el esquema de BD del contrato de la API.
+
+### Estructura de un módulo nuevo
+
+```
+src/modules/<feature>/
+├── <feature>.module.ts
+├── <feature>.controller.ts        # Solo HTTP: recibe, delega, responde
+├── <feature>.service.ts           # Lógica de negocio, implementa la interfaz
+├── <feature>.repository.ts        # Único acceso a TypeORM
+├── entities/
+│   └── <feature>.entity.ts        # @Index en todos los campos de filtro/búsqueda
+├── dto/
+│   ├── create-<feature>.dto.ts
+│   ├── update-<feature>.dto.ts
+│   └── <feature>-response.dto.ts  # Nunca exponer la entidad directamente
+└── interfaces/
+    └── <feature>-service.interface.ts
+```
+
+### Convenciones de índices en entidades
+
+| Caso de uso | Tipo de índice |
+|---|---|
+| ID externo (`uuid`) | `UNIQUE` |
+| Identificador alternativo (`slug`, `email`) | `UNIQUE` |
+| Campo de filtro frecuente (`country`, `industry`, `isActive`) | Simple |
+| Soft delete (`deletedAt`) | Simple |
+| Query canónico de listado paginado | Compuesto `(isActive, deletedAt, createdAt)` |
+
+### Versionado de la API
+
+El prefijo global `/api/v1` permite introducir `/api/v2` en el futuro sin romper clientes existentes. Cada versión mayor implica un nuevo prefijo y puede coexistir con la anterior durante un período de transición.
