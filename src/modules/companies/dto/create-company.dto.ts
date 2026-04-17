@@ -21,14 +21,26 @@ export class CreateCompanyDto {
   @MaxLength(150)
   name: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: 'contacto@acme.com',
-    description: 'Correo electrónico de contacto principal de la empresa.',
+    description:
+      'Correo electrónico del administrador master. Se usará como credencial de acceso al CRM.',
   })
-  @IsOptional()
   @IsEmail()
   @MaxLength(254)
-  email?: string;
+  email: string;
+
+  @ApiProperty({
+    example: 'MiContrasena123!',
+    description: 'Contraseña del usuario master (mínimo 8 caracteres). Se almacena encriptada.',
+    minLength: 8,
+    maxLength: 128,
+    format: 'password',
+  })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  password: string;
 
   @ApiPropertyOptional({
     example: '+52 55 1234 5678',

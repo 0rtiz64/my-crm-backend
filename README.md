@@ -65,6 +65,8 @@ cp .env-template .env
 | `DB_NAME` | Nombre de la base de datos | `my-crm` |
 | `DB_USER` | Usuario MySQL | `root` |
 | `DB_PASSWORD` | Contraseña MySQL | `secret` |
+| `JWT_SECRET` | Clave secreta para firmar los tokens. Generar con: `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` | — |
+| `JWT_EXPIRES_IN` | Tiempo de expiración del token. Formatos: `30s` `15m` `24h` `7d` | `1d` |
 
 > **El archivo `.env` nunca debe commitearse al repositorio.** Está incluido en `.gitignore`.
 
@@ -262,6 +264,41 @@ Permite explorar todos los endpoints, ver esquemas de request/response y ejecuta
 
 Todas las rutas tienen el prefijo `/api/v1`.
 
+### Auth
+
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| `POST` | `/api/v1/auth/login` | No | Inicia sesión y devuelve un JWE cifrado |
+| `POST` | `/api/v1/auth/logout` | Bearer JWT | Revoca el token activo (blacklist por jti) |
+| `GET` | `/api/v1/auth/me` | Bearer JWT | Devuelve el contexto del usuario autenticado |
+
+**Login — Body:**
+```json
+{ "email": "contacto@acme.com", "password": "MiContrasena123!" }
+```
+
+**Login — Respuesta `200`:**
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "tokenType": "Bearer",
+  "expiresIn": 86400,
+  "user": { "id": "uuid", "email": "contacto@acme.com", "isMaster": true },
+  "company": { "id": "uuid", "name": "Acme Corporación", "slug": "acme-corporacion" }
+}
+```
+
+**Errores:**
+
+| Código | Causa |
+|---|---|
+| `401` | Email o contraseña incorrectos |
+| `403` | Usuario o empresa desactivados |
+
+> Envía el token en todas las peticiones protegidas: `Authorization: Bearer <accessToken>`
+
+---
+
 ### Health
 
 | Método | Ruta | Descripción |
@@ -284,13 +321,16 @@ Todas las rutas tienen el prefijo `/api/v1`.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/v1/companies` | Registra una nueva empresa (cuenta) en el CRM |
+| `POST` | `/api/v1/companies` | Registra una empresa y crea su usuario master en una operación atómica |
+
+**Campos obligatorios:** `name`, `email`, `password`
 
 **Body de ejemplo (`application/json`):**
 ```json
 {
   "name": "Acme Corporación",
   "email": "contacto@acme.com",
+  "password": "MiContrasena123!",
   "phone": "+52 55 1234 5678",
   "website": "https://www.acme.com",
   "industry": "Tecnología",
@@ -300,24 +340,27 @@ Todas las rutas tienen el prefijo `/api/v1`.
 }
 ```
 
-Solo `name` es obligatorio. El resto de los campos son opcionales.
-
 **Respuesta `201 Created`:**
 ```json
 {
-  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "name": "Acme Corporación",
-  "slug": "acme-corporacion",
-  "email": "contacto@acme.com",
-  "phone": "+52 55 1234 5678",
-  "website": "https://www.acme.com",
-  "industry": "Tecnología",
-  "country": "MX",
-  "city": "Ciudad de México",
-  "address": "Av. Insurgentes Sur 1602",
-  "isActive": true,
-  "createdAt": "2026-04-16T10:00:00.000Z",
-  "updatedAt": "2026-04-16T10:00:00.000Z"
+  "company": {
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "Acme Corporación",
+    "slug": "acme-corporacion",
+    "email": "contacto@acme.com",
+    "isActive": true,
+    "createdAt": "2026-04-16T10:00:00.000Z",
+    "updatedAt": "2026-04-16T10:00:00.000Z"
+  },
+  "masterUser": {
+    "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+    "email": "contacto@acme.com",
+    "firstName": null,
+    "lastName": null,
+    "isMaster": true,
+    "isActive": true,
+    "createdAt": "2026-04-16T10:00:00.000Z"
+  }
 }
 ```
 
@@ -325,10 +368,10 @@ Solo `name` es obligatorio. El resto de los campos son opcionales.
 
 | Código | Causa |
 |---|---|
-| `400` | Payload inválido (campo faltante o con formato incorrecto) |
-| `409` | Ya existe una empresa registrada con ese correo electrónico |
+| `400` | Payload inválido — campo faltante o con formato incorrecto |
+| `409` | Ya existe una cuenta registrada con ese correo electrónico |
 
-> El campo `id` expuesto es siempre un UUID v4. El `slug` se genera automáticamente desde el `name`.
+> La contraseña se hashea con **bcrypt (10 rounds)** y nunca se devuelve en ninguna respuesta. La operación es **atómica**: si la creación del usuario falla, la empresa tampoco se guarda.
 
 ---
 
@@ -381,18 +424,27 @@ my-crm-backend/
 │       │   └── dto/
 │       │       └── health-response.dto.ts
 │       │
-│       └── companies/              # Empresas — tenant raíz del CRM
-│           ├── companies.module.ts
-│           ├── companies.controller.ts
-│           ├── companies.service.ts
-│           ├── companies.repository.ts   # Única capa que accede a TypeORM
+│       ├── companies/              # Empresas — tenant raíz del CRM
+│       │   ├── companies.module.ts
+│       │   ├── companies.controller.ts
+│       │   ├── companies.service.ts
+│       │   ├── companies.repository.ts
+│       │   ├── entities/
+│       │   │   └── company.entity.ts
+│       │   ├── dto/
+│       │   │   ├── create-company.dto.ts
+│       │   │   ├── company-response.dto.ts
+│       │   │   └── register-company-response.dto.ts
+│       │   └── interfaces/
+│       │       └── companies-service.interface.ts
+│       │
+│       └── users/                  # Usuarios por empresa
+│           ├── users.module.ts
+│           ├── users.repository.ts
 │           ├── entities/
-│           │   └── company.entity.ts
-│           ├── dto/
-│           │   ├── create-company.dto.ts
-│           │   └── company-response.dto.ts
-│           └── interfaces/
-│               └── companies-service.interface.ts
+│           │   └── user.entity.ts
+│           └── dto/
+│               └── user-response.dto.ts
 │
 ├── .env-template                   # Plantilla de variables de entorno
 ├── .env                            # Variables locales (NO commitear)

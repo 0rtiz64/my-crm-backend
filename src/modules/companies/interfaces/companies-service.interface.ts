@@ -1,6 +1,6 @@
 import { CreateCompanyDto } from '../dto/create-company.dto';
-import { CompanyResponseDto } from '../dto/company-response.dto';
+import { RegisterCompanyResponseDto } from '../dto/register-company-response.dto';
 
 export interface ICompaniesService {
-  create(dto: CreateCompanyDto): Promise<CompanyResponseDto>;
+  create(dto: CreateCompanyDto): Promise<RegisterCompanyResponseDto>;
 }

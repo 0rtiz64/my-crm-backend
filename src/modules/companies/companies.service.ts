@@ -1,54 +1,96 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { hash } from 'bcrypt';
 import { randomUUID } from 'crypto';
+import { DataSource, EntityManager } from 'typeorm';
 import { generateSlug } from '../../common/utils/slug.util';
-import { CompanyResponseDto } from './dto/company-response.dto';
+import { User } from '../users/entities/user.entity';
+import { UserRepository } from '../users/users.repository';
+import { UserResponseDto } from '../users/dto/user-response.dto';
+import { CompanyRepository } from './companies.repository';
 import { CreateCompanyDto } from './dto/create-company.dto';
+import { RegisterCompanyResponseDto } from './dto/register-company-response.dto';
+import { CompanyResponseDto } from './dto/company-response.dto';
 import { Company } from './entities/company.entity';
 import { ICompaniesService } from './interfaces/companies-service.interface';
-import { CompanyRepository } from './companies.repository';
+
+const BCRYPT_ROUNDS = 10;
 
 @Injectable()
 export class CompaniesService implements ICompaniesService {
   private readonly logger = new Logger(CompaniesService.name);
 
-  constructor(private readonly companyRepository: CompanyRepository) {}
+  constructor(
+    private readonly companyRepository: CompanyRepository,
+    private readonly userRepository: UserRepository,
+    @InjectDataSource() private readonly dataSource: DataSource,
+  ) {}
 
-  async create(dto: CreateCompanyDto): Promise<CompanyResponseDto> {
-    if (dto.email) {
-      const emailTaken = await this.companyRepository.existsByEmail(dto.email);
-      if (emailTaken) {
-        throw new ConflictException(
-          'Ya existe una empresa registrada con ese correo electrónico.',
-        );
-      }
-    }
+  async create(dto: CreateCompanyDto): Promise<RegisterCompanyResponseDto> {
+    // ── 1. Validaciones previas (fuera de la transacción, fail-fast) ──────────
+    await this.assertEmailAvailable(dto.email);
 
     const slug = await this.buildUniqueSlug(dto.name);
+    const hashedPassword = await hash(dto.password, BCRYPT_ROUNDS);
 
-    const company = await this.companyRepository.save({
-      uuid: randomUUID(),
-      name: dto.name,
-      slug,
-      email: dto.email ?? null,
-      phone: dto.phone ?? null,
-      website: dto.website ?? null,
-      industry: dto.industry ?? null,
-      country: dto.country ?? null,
-      city: dto.city ?? null,
-      address: dto.address ?? null,
-    });
+    // ── 2. Transacción atómica: empresa + usuario master ──────────────────────
+    //    Si cualquiera falla, ambos se revierten.
+    const { company, masterUser } = await this.dataSource.transaction(
+      async (manager: EntityManager) => {
+        const company = await manager.save(Company, {
+          uuid: randomUUID(),
+          name: dto.name,
+          slug,
+          email: dto.email,
+          phone: dto.phone ?? null,
+          website: dto.website ?? null,
+          industry: dto.industry ?? null,
+          country: dto.country ?? null,
+          city: dto.city ?? null,
+          address: dto.address ?? null,
+        });
 
-    this.logger.log(`Empresa creada: ${company.uuid} — "${company.name}"`);
+        const masterUser = await manager.save(User, {
+          uuid: randomUUID(),
+          companyId: company.id,
+          email: dto.email,
+          password: hashedPassword,
+          isMaster: true,
+        });
 
-    return this.toResponse(company);
+        return { company, masterUser };
+      },
+    );
+
+    this.logger.log(
+      `Empresa registrada: ${company.uuid} — master: ${masterUser.uuid}`,
+    );
+
+    return {
+      company: this.toCompanyResponse(company),
+      masterUser: this.toUserResponse(masterUser),
+    };
   }
 
   // ─── Helpers privados ────────────────────────────────────────────────────────
 
   /**
-   * Genera un slug único. Si el slug base ya existe, añade sufijo numérico
-   * hasta encontrar uno disponible. Optimizado para el caso común (sin colisión).
+   * Verifica que el email no esté en uso ni como empresa ni como usuario.
+   * Ambas queries corren en paralelo para minimizar latencia.
    */
+  private async assertEmailAvailable(email: string): Promise<void> {
+    const [companyExists, userExists] = await Promise.all([
+      this.companyRepository.existsByEmail(email),
+      this.userRepository.existsByEmail(email),
+    ]);
+
+    if (companyExists || userExists) {
+      throw new ConflictException(
+        'Ya existe una cuenta registrada con ese correo electrónico.',
+      );
+    }
+  }
+
   private async buildUniqueSlug(name: string): Promise<string> {
     const base = generateSlug(name);
     let slug = base;
@@ -61,11 +103,7 @@ export class CompaniesService implements ICompaniesService {
     return slug;
   }
 
-  /**
-   * Mapea la entidad a la respuesta pública.
-   * Expone uuid como id — el bigint interno nunca sale de la capa de datos.
-   */
-  private toResponse(company: Company): CompanyResponseDto {
+  private toCompanyResponse(company: Company): CompanyResponseDto {
     return {
       id: company.uuid,
       name: company.name,
@@ -80,6 +118,18 @@ export class CompaniesService implements ICompaniesService {
       isActive: company.isActive,
       createdAt: company.createdAt,
       updatedAt: company.updatedAt,
+    };
+  }
+
+  private toUserResponse(user: User): UserResponseDto {
+    return {
+      id: user.uuid,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      isMaster: user.isMaster,
+      isActive: user.isActive,
+      createdAt: user.createdAt,
     };
   }
 }

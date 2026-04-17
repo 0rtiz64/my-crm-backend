@@ -3,8 +3,10 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { HealthModule } from './modules/health/health.module';
+import { SnakeCaseNamingStrategy } from './config/snake-case-naming.strategy';
+import { AuthModule } from './modules/auth/auth.module';
 import { CompaniesModule } from './modules/companies/companies.module';
+import { HealthModule } from './modules/health/health.module';
 
 @Module({
   imports: [
@@ -20,11 +22,13 @@ import { CompaniesModule } from './modules/companies/companies.module';
         password: config.get<string>('DB_PASSWORD'),
         database: config.get<string>('DB_NAME'),
         entities: [__dirname + '/modules/**/*.entity{.ts,.js}'],
+        namingStrategy: new SnakeCaseNamingStrategy(),
         synchronize: false,
       }),
     }),
     HealthModule,
     CompaniesModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

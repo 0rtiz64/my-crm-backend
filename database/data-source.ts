@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { join } from 'path';
 import { DataSource } from 'typeorm';
+import { SnakeCaseNamingStrategy } from '../src/config/snake-case-naming.strategy';
 
 /**
  * DataSource standalone para el CLI de TypeORM.
@@ -20,5 +21,6 @@ export default new DataSource({
   database: process.env.DB_NAME,
   entities: [join(__dirname, '..', 'src', 'modules', '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'migrations', '*.{ts,js}')],
+  namingStrategy: new SnakeCaseNamingStrategy(),
   synchronize: false,
 });

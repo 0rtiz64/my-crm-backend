@@ -1,14 +1,14 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiOperation,
   ApiTags,
-  ApiBadRequestResponse,
 } from '@nestjs/swagger';
 import { CompaniesService } from './companies.service';
-import { CompanyResponseDto } from './dto/company-response.dto';
 import { CreateCompanyDto } from './dto/create-company.dto';
+import { RegisterCompanyResponseDto } from './dto/register-company-response.dto';
 
 @ApiTags('Companies')
 @Controller('companies')
@@ -20,20 +20,23 @@ export class CompaniesController {
   @ApiOperation({
     summary: 'Registrar nueva empresa',
     description:
-      'Crea una cuenta de empresa en el CRM. El `slug` se genera automáticamente desde el nombre. ' +
-      'El `id` retornado es un UUID v4 — úsalo para todas las operaciones posteriores.',
+      'Crea una cuenta de empresa en el CRM y su usuario master en una sola operación atómica. ' +
+      'Si cualquier paso falla, ningún registro queda guardado.\n\n' +
+      '**Campos obligatorios:** `name`, `email`, `password`\n\n' +
+      'El `slug` se genera automáticamente desde el nombre. ' +
+      'La contraseña se almacena encriptada con bcrypt y nunca se devuelve en la respuesta.',
   })
   @ApiCreatedResponse({
-    description: 'Empresa creada exitosamente.',
-    type: CompanyResponseDto,
+    description: 'Empresa y usuario master creados exitosamente.',
+    type: RegisterCompanyResponseDto,
   })
   @ApiBadRequestResponse({
     description: 'Payload inválido — campos faltantes o con formato incorrecto.',
   })
   @ApiConflictResponse({
-    description: 'Ya existe una empresa registrada con ese correo electrónico.',
+    description: 'Ya existe una cuenta registrada con ese correo electrónico.',
   })
-  create(@Body() dto: CreateCompanyDto): Promise<CompanyResponseDto> {
+  create(@Body() dto: CreateCompanyDto): Promise<RegisterCompanyResponseDto> {
     return this.companiesService.create(dto);
   }
 }
