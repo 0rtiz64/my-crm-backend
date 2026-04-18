@@ -4,9 +4,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { SnakeCaseNamingStrategy } from './config/snake-case-naming.strategy';
+import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
+import { UsersModule } from './modules/users/users.module';
 
 @Module({
   imports: [
@@ -26,9 +28,11 @@ import { HealthModule } from './modules/health/health.module';
         synchronize: false,
       }),
     }),
+    AuditModule, // Global: AuditService disponible en toda la app sin importar este módulo
     HealthModule,
     CompaniesModule,
     AuthModule,
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

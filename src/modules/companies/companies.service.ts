@@ -1,14 +1,22 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { hash } from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { generateSlug } from '../../common/utils/slug.util';
+import { AuditService } from '../audit/audit.service';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { User } from '../users/entities/user.entity';
 import { UserRepository } from '../users/users.repository';
 import { UserResponseDto } from '../users/dto/user-response.dto';
 import { CompanyRepository } from './companies.repository';
 import { CreateCompanyDto } from './dto/create-company.dto';
+import { UpdateCompanyDto } from './dto/update-company.dto';
 import { RegisterCompanyResponseDto } from './dto/register-company-response.dto';
 import { CompanyResponseDto } from './dto/company-response.dto';
 import { Company } from './entities/company.entity';
@@ -24,9 +32,10 @@ export class CompaniesService implements ICompaniesService {
     private readonly companyRepository: CompanyRepository,
     private readonly userRepository: UserRepository,
     @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly auditService: AuditService,
   ) {}
 
-  async create(dto: CreateCompanyDto): Promise<RegisterCompanyResponseDto> {
+  async create(dto: CreateCompanyDto, ip?: string, userAgent?: string): Promise<RegisterCompanyResponseDto> {
     // ── 1. Validaciones previas (fuera de la transacción, fail-fast) ──────────
     await this.assertEmailAvailable(dto.email);
 
@@ -43,6 +52,7 @@ export class CompaniesService implements ICompaniesService {
           slug,
           email: dto.email,
           phone: dto.phone ?? null,
+          phoneExt: dto.phoneExt ?? null,
           website: dto.website ?? null,
           industry: dto.industry ?? null,
           country: dto.country ?? null,
@@ -66,10 +76,49 @@ export class CompaniesService implements ICompaniesService {
       `Empresa registrada: ${company.uuid} — master: ${masterUser.uuid}`,
     );
 
+    this.auditService.log({
+      userId: masterUser.uuid,
+      companyId: company.uuid,
+      action: 'companies.register',
+      method: 'POST',
+      path: '/companies',
+      statusCode: 201,
+      ip: ip ?? null,
+      userAgent: userAgent ?? null,
+    });
+
     return {
       company: this.toCompanyResponse(company),
       masterUser: this.toUserResponse(masterUser),
     };
+  }
+
+  async getMe(session: AuthenticatedUser): Promise<CompanyResponseDto> {
+    const company = await this.companyRepository.findByUuid(session.companyId);
+    if (!company) throw new NotFoundException('Empresa no encontrada.');
+    return this.toCompanyResponse(company);
+  }
+
+  async updateMe(
+    session: AuthenticatedUser,
+    dto: UpdateCompanyDto,
+  ): Promise<CompanyResponseDto> {
+    const updates: Partial<Pick<Company, 'name' | 'phone' | 'phoneExt' | 'website' | 'industry' | 'country' | 'city' | 'address'>> = {};
+
+    if (dto.name !== undefined) updates.name = dto.name;
+    if (dto.phone !== undefined) updates.phone = dto.phone;
+    if (dto.phoneExt !== undefined) updates.phoneExt = dto.phoneExt;
+    if (dto.website !== undefined) updates.website = dto.website;
+    if (dto.industry !== undefined) updates.industry = dto.industry;
+    if (dto.country !== undefined) updates.country = dto.country;
+    if (dto.city !== undefined) updates.city = dto.city;
+    if (dto.address !== undefined) updates.address = dto.address;
+
+    const updated = await this.companyRepository.updateByUuid(session.companyId, updates);
+
+    this.logger.log(`Empresa actualizada: ${session.companyId} por usuario master: ${session.userId}`);
+
+    return this.toCompanyResponse(updated);
   }
 
   // ─── Helpers privados ────────────────────────────────────────────────────────
@@ -110,6 +159,7 @@ export class CompaniesService implements ICompaniesService {
       slug: company.slug,
       email: company.email,
       phone: company.phone,
+      phoneExt: company.phoneExt,
       website: company.website,
       industry: company.industry,
       country: company.country,

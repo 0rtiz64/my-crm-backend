@@ -35,6 +35,14 @@ export class UserRepository {
       .getOne();
   }
 
+  async updateByUuid(
+    uuid: string,
+    data: Partial<Pick<User, 'firstName' | 'lastName' | 'email' | 'password'>>,
+  ): Promise<User> {
+    await this.repo.update({ uuid }, data);
+    return this.repo.findOneByOrFail({ uuid });
+  }
+
   /**
    * Para el JwtStrategy: verificación eficiente por request autenticado.
    * Usa COUNT en lugar de SELECT para no cargar datos innecesarios.

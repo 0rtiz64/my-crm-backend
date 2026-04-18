@@ -4,7 +4,9 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Ip,
   Post,
+  Headers,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -16,6 +18,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { AuthResponseDto } from './dto/auth-response.dto';
@@ -30,6 +33,7 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
+  @SkipAudit() // Login registra la bitácora explícitamente para capturar el UUID del usuario
   @ApiOperation({
     summary: 'Iniciar sesión',
     description:
@@ -39,8 +43,12 @@ export class AuthController {
   @ApiOkResponse({ type: AuthResponseDto })
   @ApiUnauthorizedResponse({ description: 'Credenciales inválidas.' })
   @ApiForbiddenResponse({ description: 'Usuario o empresa desactivados.' })
-  login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
-    return this.authService.login(dto);
+  login(
+    @Body() dto: LoginDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string,
+  ): Promise<AuthResponseDto> {
+    return this.authService.login(dto, ip, userAgent);
   }
 
   @Post('logout')

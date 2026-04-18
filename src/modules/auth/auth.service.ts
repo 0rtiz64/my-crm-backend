@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { compare } from 'bcrypt';
+import { AuditService } from '../audit/audit.service';
 import { UserRepository } from '../users/users.repository';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { LoginDto } from './dto/login.dto';
@@ -23,9 +24,10 @@ export class AuthService {
     private readonly tokenService: TokenService,
     private readonly tokenBlacklistRepository: TokenBlacklistRepository,
     private readonly configService: ConfigService,
+    private readonly auditService: AuditService,
   ) {}
 
-  async login(dto: LoginDto): Promise<AuthResponseDto> {
+  async login(dto: LoginDto, ip?: string, userAgent?: string): Promise<AuthResponseDto> {
     const user = await this.userRepository.findWithCompanyByEmail(dto.email);
 
     // Mensaje genérico: no revelar si el email existe (user enumeration)
@@ -60,6 +62,17 @@ export class AuthService {
 
     const accessToken = await this.tokenService.sign(payload, expiresIn);
     this.logger.log(`Login — usuario: ${user.uuid} empresa: ${user.company.uuid}`);
+
+    this.auditService.log({
+      userId: user.uuid,
+      companyId: user.company.uuid,
+      action: 'auth.login',
+      method: 'POST',
+      path: '/auth/login',
+      statusCode: 200,
+      ip: ip ?? null,
+      userAgent: userAgent ?? null,
+    });
 
     return {
       accessToken,

@@ -272,6 +272,33 @@ Todas las rutas tienen el prefijo `/api/v1`.
 | `POST` | `/api/v1/auth/logout` | Bearer JWT | Revoca el token activo (blacklist por jti) |
 | `GET` | `/api/v1/auth/me` | Bearer JWT | Devuelve el contexto del usuario autenticado |
 
+### Users
+
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| `GET` | `/api/v1/users/me` | Bearer JWT | Devuelve el perfil completo del usuario autenticado |
+| `PATCH` | `/api/v1/users/me` | Bearer JWT | Actualiza el perfil del usuario autenticado |
+
+**`PATCH /api/v1/users/me` — Body (todos los campos son opcionales):**
+```json
+{
+  "firstName": "Juan",
+  "lastName": "García",
+  "email": "nuevo@email.com",
+  "currentPassword": "MiPasswordActual123!",
+  "newPassword": "NuevoPassword456!"
+}
+```
+
+> **Capa de seguridad para cambio de contraseña:** si se envía `newPassword`, el campo `currentPassword` es **obligatorio**. Si la contraseña actual es incorrecta se devuelve `401` y ningún campo se modifica.
+
+**Códigos de error:**
+
+| Código | Causa |
+|---|---|
+| `401` | Token inválido o `currentPassword` incorrecta |
+| `409` | El nuevo `email` ya está en uso por otro usuario |
+
 **Login — Body:**
 ```json
 { "email": "contacto@acme.com", "password": "MiContrasena123!" }
@@ -319,9 +346,11 @@ Todas las rutas tienen el prefijo `/api/v1`.
 
 ### Companies
 
-| Método | Ruta | Descripción |
-|---|---|---|
-| `POST` | `/api/v1/companies` | Registra una empresa y crea su usuario master en una operación atómica |
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| `POST` | `/api/v1/companies` | No | Registra una empresa y crea su usuario master en una operación atómica |
+| `GET` | `/api/v1/companies/me` | Bearer JWT | Devuelve el perfil completo de la empresa en sesión |
+| `PATCH` | `/api/v1/companies/me` | Bearer JWT + `isMaster` | Actualiza los datos de la empresa (solo usuario master) |
 
 **Campos obligatorios:** `name`, `email`, `password`
 
@@ -438,12 +467,44 @@ my-crm-backend/
 │       │   └── interfaces/
 │       │       └── companies-service.interface.ts
 │       │
+│       ├── auth/                   # Autenticación JWE + blacklist
+│       │   ├── auth.module.ts
+│       │   ├── auth.controller.ts
+│       │   ├── auth.service.ts
+│       │   ├── decorators/
+│       │   │   └── current-user.decorator.ts
+│       │   ├── dto/
+│       │   ├── entities/
+│       │   │   └── token-blacklist.entity.ts
+│       │   ├── guards/
+│       │   │   └── jwt-auth.guard.ts
+│       │   ├── interfaces/
+│       │   ├── repositories/
+│       │   │   └── token-blacklist.repository.ts
+│       │   └── services/
+│       │       └── token.service.ts
+│       │
+│       ├── audit/                  # Bitácora global — @Global()
+│       │   ├── audit.module.ts
+│       │   ├── audit.service.ts
+│       │   ├── audit.interceptor.ts  # APP_INTERCEPTOR — registra todas las rutas
+│       │   ├── decorators/
+│       │   │   ├── audit-action.decorator.ts
+│       │   │   └── skip-audit.decorator.ts
+│       │   ├── entities/
+│       │   │   └── audit-log.entity.ts
+│       │   └── repositories/
+│       │       └── audit-log.repository.ts
+│       │
 │       └── users/                  # Usuarios por empresa
 │           ├── users.module.ts
+│           ├── users.controller.ts
+│           ├── users.service.ts
 │           ├── users.repository.ts
 │           ├── entities/
 │           │   └── user.entity.ts
 │           └── dto/
+│               ├── update-profile.dto.ts
 │               └── user-response.dto.ts
 │
 ├── .env-template                   # Plantilla de variables de entorno
@@ -452,6 +513,56 @@ my-crm-backend/
 ├── tsconfig.json
 ├── tsconfig.build.json
 └── package.json
+```
+
+---
+
+## Bitácora de auditoría (Audit Log)
+
+Cada acción del sistema queda registrada automáticamente en la tabla `audit_logs`.
+
+### ¿Cómo funciona?
+
+| Tipo de ruta | Mecanismo de registro |
+|---|---|
+| Rutas autenticadas (`JwtAuthGuard`) | `AuditInterceptor` — automático, fire-and-forget |
+| Rutas públicas (login, registro de empresa) | `AuditService.log()` — explícito en el servicio, captura UUID del usuario resultado |
+
+El interceptor lee la etiqueta semántica `@AuditAction('dominio.accion')` del endpoint. Si no existe, usa `METHOD /path` como fallback.
+
+### Estructura de un registro
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `id` | `bigint` | PK interno |
+| `user_id` | `varchar(36)` | UUID del usuario (null en acciones públicas pre-autenticación) |
+| `company_id` | `varchar(36)` | UUID de la empresa |
+| `action` | `varchar(100)` | Etiqueta semántica (ej. `auth.login`, `users.update_profile`) |
+| `method` | `varchar(10)` | Método HTTP |
+| `path` | `varchar(500)` | Ruta del endpoint |
+| `status_code` | `smallint` | Código HTTP de respuesta |
+| `ip` | `varchar(45)` | IP del cliente (soporta IPv6) |
+| `user_agent` | `varchar(500)` | Cabecera User-Agent |
+| `created_at` | `datetime(3)` | Timestamp con precisión de milisegundos |
+
+### Acciones registradas actualmente
+
+| Acción | Cuándo |
+|---|---|
+| `auth.login` | Login exitoso |
+| `companies.register` | Registro exitoso de empresa + usuario master |
+| `users.update_profile` | Actualización de perfil de usuario |
+| `POST /auth/logout` | Logout (automático vía interceptor) |
+| `GET /auth/me` | Consulta de sesión activa (automático) |
+
+### Decoradores disponibles
+
+```typescript
+// Etiqueta semántica del endpoint en la bitácora
+@AuditAction('modulo.accion')
+
+// Omite el logging automático del interceptor (usar en rutas con logging explícito)
+@SkipAudit()
 ```
 
 ---

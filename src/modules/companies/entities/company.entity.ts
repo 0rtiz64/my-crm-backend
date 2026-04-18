@@ -43,6 +43,9 @@ export class Company {
   @Column({ type: 'varchar', length: 30, nullable: true })
   phone: string | null;
 
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  phoneExt: string | null;
+
   @Column({ type: 'varchar', length: 500, nullable: true })
   website: string | null;
 

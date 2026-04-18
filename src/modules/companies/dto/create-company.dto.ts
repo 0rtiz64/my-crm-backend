@@ -53,6 +53,16 @@ export class CreateCompanyDto {
   phone?: string;
 
   @ApiPropertyOptional({
+    example: '104',
+    description: 'Extensión telefónica.',
+    maxLength: 10,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  phoneExt?: string;
+
+  @ApiPropertyOptional({
     example: 'https://www.acme.com',
     description: 'Sitio web de la empresa.',
   })

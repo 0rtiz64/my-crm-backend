@@ -31,4 +31,12 @@ export class CompanyRepository {
   async findByUuid(uuid: string): Promise<Company | null> {
     return this.repo.findOneBy({ uuid });
   }
+
+  async updateByUuid(
+    uuid: string,
+    data: Partial<Pick<Company, 'name' | 'phone' | 'phoneExt' | 'website' | 'industry' | 'country' | 'city' | 'address'>>,
+  ): Promise<Company> {
+    await this.repo.update({ uuid }, data);
+    return this.repo.findOneByOrFail({ uuid });
+  }
 }

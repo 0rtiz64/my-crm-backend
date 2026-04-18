@@ -22,6 +22,9 @@ export class CompanyResponseDto {
   @ApiPropertyOptional({ example: '+52 55 1234 5678' })
   phone: string | null;
 
+  @ApiPropertyOptional({ example: '104', description: 'Extensión telefónica.' })
+  phoneExt: string | null;
+
   @ApiPropertyOptional({ example: 'https://www.acme.com' })
   website: string | null;
 
